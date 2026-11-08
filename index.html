@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FLOCK // boids simulator</title>
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --panel:#0f120f;
+    --acid:#39ff14;
+    --acid-dim:#1e8c0c;
+    --acid-faint:#0f4a08;
+    --text:#c8ffc0;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--bg); font-family:'Consolas','Courier New',monospace;
+    color:var(--text);
+  }
+  #canvasWrap{position:fixed; inset:0;}
+  canvas{display:block; background:var(--bg);}
+
+  #hud{
+    position:fixed; top:10px; left:10px;
+    font-size:11px; color:var(--acid-dim);
+    text-shadow:0 0 4px var(--acid-faint);
+    pointer-events:none;
+    letter-spacing:0.5px;
+  }
+  #hud b{color:var(--acid); text-shadow:0 0 6px var(--acid);}
+
+  #toggleBtn{
+    position:fixed; top:10px; right:10px;
+    background:var(--panel); border:1px solid var(--acid-dim);
+    color:var(--acid); font-family:inherit; font-size:12px;
+    padding:6px 12px; cursor:pointer; z-index:20;
+    letter-spacing:1px; text-transform:uppercase;
+  }
+  #toggleBtn:hover{ background:var(--acid-faint); box-shadow:0 0 10px var(--acid-dim); }
+
+  #panel{
+    position:fixed; top:0; right:0; height:100%; width:280px;
+    background:var(--panel); border-left:1px solid var(--acid-dim);
+    padding:50px 18px 18px 18px; z-index:10;
+    transform:translateX(100%); transition:transform 0.25s ease;
+    overflow-y:auto;
+    box-shadow:-10px 0 30px rgba(0,0,0,0.6);
+  }
+  #panel.open{ transform:translateX(0); }
+
+  #panel h2{
+    margin:0 0 14px 0; font-size:14px; letter-spacing:2px;
+    color:var(--acid); text-shadow:0 0 8px var(--acid);
+    border-bottom:1px solid var(--acid-faint); padding-bottom:8px;
+  }
+  .group{ margin-bottom:16px; }
+  .row{
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:11px; margin-bottom:4px; color:var(--text);
+  }
+  .row span.val{ color:var(--acid); }
+  input[type=range]{
+    width:100%; -webkit-appearance:none; height:3px;
+    background:var(--acid-faint); outline:none; margin:4px 0 12px 0;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:11px; height:11px; border-radius:50%;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:11px; height:11px; border-radius:50%; border:none;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  select, .btn{
+    width:100%; background:#111; color:var(--acid); border:1px solid var(--acid-dim);
+    font-family:inherit; font-size:11px; padding:6px; margin-top:4px; cursor:pointer;
+  }
+  .btn:hover, select:hover{ background:var(--acid-faint); }
+  .btnRow{ display:flex; gap:6px; }
+  .btnRow .btn{ flex:1; }
+  .checkboxRow{ display:flex; align-items:center; gap:8px; font-size:11px; margin-bottom:10px; }
+  .checkboxRow input{ accent-color: var(--acid); }
+  .hint{ font-size:10px; color:var(--acid-dim); margin-top:-8px; margin-bottom:14px; line-height:1.4; }
+</style>
+</head>
+<body>
+
+<div id="canvasWrap"><canvas id="c"></canvas></div>
+
+<div id="hud">
+  BOIDS: <b id="hudCount">0</b> &nbsp;|&nbsp; FPS: <b id="hudFps">0</b>
+  <br>click/drag: attract &nbsp; right-click/drag: repel &nbsp; space: pause
+</div>
+
+<button id="toggleBtn">⚙ Controls</button>
+
+<div id="panel">
+  <h2>FLOCK CONTROL</h2>
+
+  <div class="group">
+    <div class="row">Boid count <span class="val" id="vCount">150</span></div>
+    <input type="range" id="rCount" min="10" max="800" step="10" value="150">
+  </div>
+
+  <div class="group">
+    <div class="row">Separation <span class="val" id="vSep">1.5</span></div>
+    <input type="range" id="rSep" min="0" max="4" step="0.05" value="1.5">
+
+    <div class="row">Alignment <span class="val" id="vAli">1.0</span></div>
+    <input type="range" id="rAli" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Cohesion <span class="val" id="vCoh">1.0</span></div>
+    <input type="range" id="rCoh" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Perception radius <span class="val" id="vPer">55</span></div>
+    <input type="range" id="rPer" min="10" max="180" step="5" value="55">
+  </div>
+
+  <div class="group">
+    <div class="row">Max speed <span class="val" id="vSpd">3.2</span></div>
+    <input type="range" id="rSpd" min="0.5" max="8" step="0.1" value="3.2">
+
+    <div class="row">Max force <span class="val" id="vFor">0.09</span></div>
+    <input type="range" id="rFor" min="0.01" max="0.5" step="0.01" value="0.09">
+  </div>
+
+  <div class="group">
+    <div class="row">Mouse force <span class="val" id="vMouse">0.6</span></div>
+    <input type="range" id="rMouse" min="0" max="2" step="0.05" value="0.6">
+
+    <div class="checkboxRow">
+      <input type="checkbox" id="cTrails" checked>
+      <label for="cTrails">Motion trails</label>
+    </div>
+    <div class="checkboxRow">
+      <input type="checkbox" id="cWrap" checked>
+      <label for="cWrap">Wrap edges (off = bounce)</label>
+    </div>
+    <div class="checkboxRow">
+      <input type="checkbox" id="cColorBySpeed">
+      <label for="cColorBySpeed">Color by speed</label>
+    </div>
+  </div>
+
+  <div class="group">
+    <div class="row">Color mode</div>
+    <select id="sColor">
+      <option value="acid">Acid green</option>
+      <option value="rainbow">Hue cycle</option>
+      <option value="mono">Monochrome white</option>
+    </select>
+  </div>
+
+  <div class="group btnRow">
+    <button class="btn" id="btnReset">Reset</button>
+    <button class="btn" id="btnPause">Pause</button>
+  </div>
+  <div class="hint">Presets swap weights instantly — try Murmuration for tight, swirling flocks.</div>
+  <div class="group btnRow">
+    <button class="btn" id="pFlock">Flock</button>
+    <button class="btn" id="pMurmur">Murmuration</button>
+    <button class="btn" id="pChaos">Chaos</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H, DPR;
+
+  function resize(){
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W+'px'; canvas.style.height = H+'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- params ----------
+  const P = {
+    count: 150,
+    sep: 1.5,
+    ali: 1.0,
+    coh: 1.0,
+    perception: 55,
+    maxSpeed: 3.2,
+    maxForce: 0.09,
+    mouseForce: 0.6,
+    trails: true,
+    wrap: true,
+    colorBySpeed: false,
+    colorMode: 'acid'
+  };
+
+  let paused = false;
+
+  // ---------- spatial grid for neighbor queries ----------
+  class Grid{
+    constructor(cell){ this.cell = cell; this.map = new Map(); }
+    key(x,y){ return ((x/this.cell)|0)+','+((y/this.cell)|0); }
+    clear(){ this.map.clear(); }
+    insert(b){
+      const k = this.key(b.x,b.y);
+      let arr = this.map.get(k);
+      if(!arr){ arr=[]; this.map.set(k,arr); }
+      arr.push(b);
+    }
+    near(x,y,r){
+      const res=[];
+      const c0 = (x-r)/this.cell|0, c1=(x+r)/this.cell|0;
+      const r0 = (y-r)/this.cell|0, r1=(y+r)/this.cell|0;
+      for(let cx=c0; cx<=c1; cx++){
+        for(let cy=r0; cy<=r1; cy++){
+          const arr = this.map.get(cx+','+cy);
+          if(arr) for(const b of arr) res.push(b);
+        }
+      }
+      return res;
+    }
+  }
+
+  // ---------- boid ----------
+  class Boid{
+    constructor(){
+      this.x = Math.random()*W;
+      this.y = Math.random()*H;
+      const a = Math.random()*Math.PI*2;
+      this.vx = Math.cos(a)*P.maxSpeed*0.5;
+      this.vy = Math.sin(a)*P.maxSpeed*0.5;
+      this.ax = 0; this.ay = 0;
+      this.hue = Math.random()*360;
+    }
+    flock(neighbors){
+      let sepX=0, sepY=0, sepN=0;
+      let aliX=0, aliY=0, aliN=0;
+      let cohX=0, cohY=0, cohN=0;
+      const perc2 = P.perception*P.perception;
+
+      for(const o of neighbors){
+        if(o===this) continue;
+        const dx = this.x-o.x, dy = this.y-o.y;
+        const d2 = dx*dx+dy*dy;
+        if(d2 > perc2 || d2 === 0) continue;
+        const d = Math.sqrt(d2);
+
+        // separation: stronger when close
+        const sepR = P.perception*0.45;
+        if(d < sepR){
+          sepX += dx/d; sepY += dy/d; sepN++;
+        }
+        // alignment
+        aliX += o.vx; aliY += o.vy; aliN++;
+        // cohesion
+        cohX += o.x; cohY += o.y; cohN++;
+      }
+
+      let fx=0, fy=0;
+
+      if(sepN>0){
+        sepX/=sepN; sepY/=sepN;
+        const m = Math.hypot(sepX,sepY)||1;
+        sepX = sepX/m*P.maxSpeed - this.vx;
+        sepY = sepY/m*P.maxSpeed - this.vy;
+        const fm = Math.hypot(sepX,sepY);
+        if(fm>P.maxForce){ sepX = sepX/fm*P.maxForce; sepY = sepY/fm*P.maxForce; }
+        fx += sepX*P.sep; fy += sepY*P.sep;
+      }
+      if(aliN>0){
+        aliX/=aliN; aliY/=aliN;
+        const m = Math.hypot(aliX,aliY)||1;
+        aliX = aliX/m*P.maxSpeed - this.vx;
+        aliY = aliY/m*P.maxSpeed - this.vy;
+        const fm = Math.hypot(aliX,aliY);
+        if(fm>P.maxForce){ aliX = aliX/fm*P.maxForce; aliY = aliY/fm*P.maxForce; }
+        fx += aliX*P.ali; fy += aliY*P.ali;
+      }
+      if(cohN>0){
+        cohX/=cohN; cohY/=cohN;
+        let dx = cohX-this.x, dy = cohY-this.y;
+        const m = Math.hypot(dx,dy)||1;
+        dx = dx/m*P.maxSpeed - this.vx;
+        dy = dy/m*P.maxSpeed - this.vy;
+        const fm = Math.hypot(dx,dy);
+        if(fm>P.maxForce){ dx = dx/fm*P.maxForce; dy = dy/fm*P.maxForce; }
+        fx += dx*P.coh; fy += dy*P.coh;
+      }
+
+      this.ax += fx; this.ay += fy;
+    }
+    applyMouse(){
+      if(!mouse.active) return;
+      const dx = mouse.x-this.x, dy = mouse.y-this.y;
+      const d2 = dx*dx+dy*dy;
+      const R = 160, R2 = R*R;
+      if(d2 < R2 && d2>0.01){
+        const d = Math.sqrt(d2);
+        const strength = (1 - d/R) * P.mouseForce * (mouse.repel? -1:1);
+        this.ax += (dx/d)*strength*0.4;
+        this.ay += (dy/d)*strength*0.4;
+      }
+    }
+    update(){
+      this.vx += this.ax; this.vy += this.ay;
+      const sp = Math.hypot(this.vx,this.vy);
+      if(sp > P.maxSpeed){ this.vx = this.vx/sp*P.maxSpeed; this.vy = this.vy/sp*P.maxSpeed; }
+      const minSp = P.maxSpeed*0.35;
+      if(sp < minSp && sp>0.001){ this.vx = this.vx/sp*minSp; this.vy = this.vy/sp*minSp; }
+
+      this.x += this.vx; this.y += this.vy;
+      this.ax = 0; this.ay = 0;
+
+      if(P.wrap){
+        if(this.x < -10) this.x = W+10;
+        if(this.x > W+10) this.x = -10;
+        if(this.y < -10) this.y = H+10;
+        if(this.y > H+10) this.y = -10;
+      } else {
+        const margin=10;
+        if(this.x < margin){ this.x=margin; this.vx *= -1; }
+        if(this.x > W-margin){ this.x=W-margin; this.vx *= -1; }
+        if(this.y < margin){ this.y=margin; this.vy *= -1; }
+        if(this.y > H-margin){ this.y=H-margin; this.vy *= -1; }
+      }
+    }
+    draw(){
+      const speed = Math.hypot(this.vx,this.vy);
+      const angle = Math.atan2(this.vy,this.vx);
+      let color;
+      if(P.colorMode==='rainbow'){
+        this.hue += 0.15;
+        color = `hsl(${this.hue%360},90%,55%)`;
+      } else if(P.colorMode==='mono'){
+        color = '#e8ffe0';
+      } else {
+        if(P.colorBySpeed){
+          const t = Math.min(1, speed/P.maxSpeed);
+          const g = Math.floor(180+75*t);
+          color = `rgb(${Math.floor(20+40*t)},${g},${Math.floor(20+40*t)})`;
+        } else {
+          color = '#39ff14';
+        }
+      }
+      ctx.save();
+      ctx.translate(this.x,this.y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(7,0);
+      ctx.lineTo(-5,4);
+      ctx.lineTo(-3,0);
+      ctx.lineTo(-5,-4);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 6;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  let boids = [];
+  let grid = new Grid(60);
+
+  function spawn(n){
+    boids = [];
+    for(let i=0;i<n;i++) boids.push(new Boid());
+  }
+  spawn(P.count);
+
+  // ---------- mouse ----------
+  const mouse = { x:0, y:0, active:false, repel:false };
+  canvas.addEventListener('mousemove', e=>{ mouse.x=e.clientX; mouse.y=e.clientY; });
+  canvas.addEventListener('mousedown', e=>{
+    mouse.active = true;
+    mouse.repel = (e.button === 2);
+  });
+  window.addEventListener('mouseup', ()=>{ mouse.active=false; });
+  canvas.addEventListener('contextmenu', e=>e.preventDefault());
+  canvas.addEventListener('touchstart', e=>{
+    mouse.active=true; mouse.repel=false;
+    const t=e.touches[0]; mouse.x=t.clientX; mouse.y=t.clientY;
+  }, {passive:true});
+  canvas.addEventListener('touchmove', e=>{
+    const t=e.touches[0]; mouse.x=t.clientX; mouse.y=t.clientY;
+  }, {passive:true});
+  canvas.addEventListener('touchend', ()=>{ mouse.active=false; });
+
+  window.addEventListener('keydown', e=>{
+    if(e.code === 'Space'){ e.preventDefault(); paused = !paused; btnPause.textContent = paused? 'Resume':'Pause'; }
+  });
+
+  // ---------- main loop ----------
+  let lastTime = performance.now();
+  let frameCount = 0, fpsAccum = 0, fps = 0;
+
+  function step(now){
+    const dt = now-lastTime; lastTime = now;
+    frameCount++; fpsAccum += dt;
+    if(fpsAccum > 500){ fps = Math.round(frameCount/(fpsAccum/1000)); frameCount=0; fpsAccum=0; document.getElementById('hudFps').textContent = fps; }
+
+    if(!paused){
+      grid.clear();
+      const cellSize = Math.max(30, P.perception);
+      if(grid.cell !== cellSize) grid = new Grid(cellSize);
+      for(const b of boids) grid.insert(b);
+
+      for(const b of boids){
+        const neighbors = grid.near(b.x,b.y,P.perception);
+        b.flock(neighbors);
+        b.applyMouse();
+      }
+      for(const b of boids) b.update();
+
+      if(P.trails){
+        ctx.fillStyle = 'rgba(10,10,10,0.25)';
+        ctx.fillRect(0,0,W,H);
+      } else {
+        ctx.clearRect(0,0,W,H);
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0,0,W,H);
+      }
+      for(const b of boids) b.draw();
+    }
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+
+  // ---------- UI wiring ----------
+  const $ = id=>document.getElementById(id);
+  function bindSlider(rangeId, valId, key, fmt){
+    const r = $(rangeId), v = $(valId);
+    r.addEventListener('input', ()=>{
+      P[key] = parseFloat(r.value);
+      v.textContent = fmt ? fmt(P[key]) : P[key];
+    });
+  }
+  bindSlider('rSep','vSep','sep', x=>x.toFixed(2));
+  bindSlider('rAli','vAli','ali', x=>x.toFixed(2));
+  bindSlider('rCoh','vCoh','coh', x=>x.toFixed(2));
+  bindSlider('rPer','vPer','perception', x=>Math.round(x));
+  bindSlider('rSpd','vSpd','maxSpeed', x=>x.toFixed(1));
+  bindSlider('rFor','vFor','maxForce', x=>x.toFixed(2));
+  bindSlider('rMouse','vMouse','mouseForce', x=>x.toFixed(2));
+
+  $('rCount').addEventListener('input', ()=>{
+    const n = parseInt($('rCount').value);
+    $('vCount').textContent = n;
+    P.count = n;
+    if(n > boids.length){
+      for(let i=boids.length;i<n;i++) boids.push(new Boid());
+    } else {
+      boids.length = n;
+    }
+  });
+
+  $('cTrails').addEventListener('change', e=> P.trails = e.target.checked);
+  $('cWrap').addEventListener('change', e=> P.wrap = e.target.checked);
+  $('cColorBySpeed').addEventListener('change', e=> P.colorBySpeed = e.target.checked);
+  $('sColor').addEventListener('change', e=> P.colorMode = e.target.value);
+
+  $('btnReset').addEventListener('click', ()=>{
+    spawn(P.count);
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0,0,W,H);
+  });
+  const btnPause = $('btnPause');
+  btnPause.addEventListener('click', ()=>{
+    paused = !paused;
+    btnPause.textContent = paused? 'Resume':'Pause';
+  });
+
+  $('toggleBtn').addEventListener('click', ()=>{
+    $('panel').classList.toggle('open');
+  });
+
+  function setPreset(sep,ali,coh,per,spd,force){
+    P.sep=sep; P.ali=ali; P.coh=coh; P.perception=per; P.maxSpeed=spd; P.maxForce=force;
+    $('rSep').value=sep; $('vSep').textContent=sep.toFixed(2);
+    $('rAli').value=ali; $('vAli').textContent=ali.toFixed(2);
+    $('rCoh').value=coh; $('vCoh').textContent=coh.toFixed(2);
+    $('rPer').value=per; $('vPer').textContent=per;
+    $('rSpd').value=spd; $('vSpd').textContent=spd.toFixed(1);
+    $('rFor').value=force; $('vFor').textContent=force.toFixed(2);
+  }
+  $('pFlock').addEventListener('click', ()=> setPreset(1.5,1.0,1.0,55,3.2,0.09));
+  $('pMurmur').addEventListener('click', ()=> setPreset(2.2,1.8,2.4,70,4.2,0.14));
+  $('pChaos').addEventListener('click', ()=> setPreset(0.4,0.1,0.2,80,5.5,0.25));
+
+  document.getElementById('hudCount').textContent = P.count;
+  setInterval(()=>{ document.getElementById('hudCount').textContent = boids.length; }, 300);
+
+  // initial background fill
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(0,0,W,H);
+})();
+</script>
+</body>
+</html>
