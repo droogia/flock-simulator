@@ -1,5 +1,7 @@
 # Flock Simulator (2D)
 
+Play live at  https://droogia.github.io/flock-simulator/
+
 A boids flocking simulator in a single HTML file: HTML5 canvas and vanilla JavaScript, no dependencies, no build step. Open `flock-simulator.html` in a browser.
 
 For the 3D and predator/prey versions, see [flock-simulator-3d](https://github.com/droogia/flock-simulator-3d).
@@ -25,7 +27,7 @@ Touch input also works: touching the canvas attracts boids.
 
 ## Running
 
-Download or clone the repo and open `flock-simulator.html`. If you enable GitHub Pages for this repo, it will be served at `/flock-simulator.html`.
+Play it online at the link above, or download or clone the repo and open `flock-simulator.html` (or `index.html`, which redirects to it).
 
 ## How it works
 
